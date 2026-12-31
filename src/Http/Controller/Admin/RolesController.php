@@ -2,10 +2,14 @@
 
 use Anomaly\Streams\Platform\Http\Controller\AdminController;
 use Anomaly\Streams\Platform\Support\Authorizer;
+use Anomaly\UsersModule\Role\Contract\RoleInterface;
+use Anomaly\UsersModule\Role\Contract\RoleRepositoryInterface;
 use Anomaly\UsersModule\Role\Form\RoleFormBuilder;
 use Anomaly\UsersModule\Role\Permission\PermissionFormBuilder;
 use Anomaly\UsersModule\Role\Table\RolePermissionTableBuilder;
 use Anomaly\UsersModule\Role\Table\RoleTableBuilder;
+use Anomaly\UsersModule\Support\PermissionGuard;
+use Anomaly\UsersModule\User\Contract\UserInterface;
 
 /**
  * Class RolesController
@@ -54,14 +58,37 @@ class RolesController extends AdminController
     /**
      * Return the form for editing permissions.
      *
-     * @param  Authorizer                                 $authorizer
-     * @param  PermissionFormBuilder                      $form
-     * @param                                             $id
+     * @param  Authorizer              $authorizer
+     * @param  RoleRepositoryInterface $roles
+     * @param  PermissionFormBuilder   $form
+     * @param                          $id
      * @return \Symfony\Component\HttpFoundation\Response
      */
-    public function permissions(Authorizer $authorizer, PermissionFormBuilder $form, $id)
-    {
+    public function permissions(
+        Authorizer $authorizer,
+        RoleRepositoryInterface $roles,
+        PermissionFormBuilder $form,
+        $id
+    ) {
         if (!$authorizer->authorize('anomaly.module.users::users.manage_permissions')) {
+            abort(403);
+        }
+
+        /* @var RoleInterface|null $role */
+        if (!$role = $roles->find($id)) {
+            abort(404);
+        }
+
+        if ($role->getSlug() === 'admin') {
+            $this->messages->warning('anomaly.module.users::warning.modify_admin_permissions');
+
+            return $this->redirect->to('admin/users/roles');
+        }
+
+        /* @var UserInterface|null $actor */
+        $actor = app('auth')->user();
+
+        if (!PermissionGuard::canManageRolePermissions($actor, $role)) {
             abort(403);
         }
 

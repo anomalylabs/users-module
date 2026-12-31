@@ -5,7 +5,10 @@ use Anomaly\Streams\Platform\Message\MessageBag;
 use Anomaly\Streams\Platform\Ui\Breadcrumb\BreadcrumbCollection;
 use Anomaly\Streams\Platform\Ui\Form\FormBuilder;
 use Anomaly\UsersModule\Role\Contract\RoleRepositoryInterface;
+use Anomaly\UsersModule\Support\PermissionGuard;
+use Anomaly\UsersModule\User\Contract\UserInterface;
 use Anomaly\UsersModule\User\Contract\UserRepositoryInterface;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Routing\Redirector;
 
 /**
@@ -75,12 +78,17 @@ class PermissionFormBuilder extends FormBuilder
         RoleRepositoryInterface $roles,
         BreadcrumbCollection $breadcrumbs,
         MessageBag $messages,
-        Redirector $redirect
+        Redirector $redirect,
+        Guard $auth
     )
     {
         $this->setEntry($user = $users->find($this->getEntry()));
 
-        if ($user->hasRole($roles->findBySlug('admin'))) {
+        if (!$user) {
+            abort(404);
+        }
+
+        if ($user->hasRole($roles->findBySlug('admin')) || $user->isAdmin()) {
             $messages->warning(
                 'anomaly.module.users::warning.modify_admin_permissions'
             );
@@ -88,6 +96,13 @@ class PermissionFormBuilder extends FormBuilder
             $this->setFormResponse($redirect->to('admin/users'));
 
             return;
+        }
+
+        /* @var UserInterface|null $actor */
+        $actor = $auth->user();
+
+        if (!PermissionGuard::canManageUserPermissions($actor, $user)) {
+            abort(403);
         }
 
         $breadcrumbs->add(
@@ -102,15 +117,29 @@ class PermissionFormBuilder extends FormBuilder
     }
 
     /**
-     * If nothing is posted then
-     * the user gets no permissions.
+     * If nothing is posted then only permissions the acting user is
+     * allowed to manage are cleared; higher unowned permissions remain.
      *
      * @param UserRepositoryInterface $users
+     * @param Guard                   $auth
      */
-    public function onPost(UserRepositoryInterface $users)
+    public function onPost(UserRepositoryInterface $users, Guard $auth)
     {
         if (!$this->hasPostData() && $entry = $this->getEntry()) {
-            $users->save($entry->setAttribute('permissions', []));
+            /* @var UserInterface|null $actor */
+            $actor = $auth->user();
+
+            if (!PermissionGuard::canManageUserPermissions($actor, $entry)) {
+                abort(403);
+            }
+
+            $filtered = PermissionGuard::filterPermissions(
+                $actor,
+                (array) $entry->getPermissions(),
+                []
+            );
+
+            $users->save($entry->setAttribute('permissions', $filtered));
         }
     }
 

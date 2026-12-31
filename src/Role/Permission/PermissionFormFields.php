@@ -2,6 +2,9 @@
 
 use Anomaly\Streams\Platform\Addon\AddonCollection;
 use Anomaly\UsersModule\Role\Contract\RoleInterface;
+use Anomaly\UsersModule\Support\PermissionGuard;
+use Anomaly\UsersModule\User\Contract\UserInterface;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Translation\Translator;
 
@@ -27,10 +30,13 @@ class PermissionFormFields
         PermissionFormBuilder $builder,
         AddonCollection $addons,
         Translator $translator,
-        Repository $config
+        Repository $config,
+        Guard $auth
     ) {
         /* @var RoleInterface $role */
         $role = $builder->getEntry();
+        /* @var UserInterface|null $actor */
+        $actor = $auth->user();
 
         $fields = [];
 
@@ -90,7 +96,8 @@ class PermissionFormFields
                     'type'         => 'anomaly.field_type.checkboxes',
                     'value'        => $role->getPermissions(),
                     'config'       => [
-                        'options' => $available,
+                        'disabled' => PermissionGuard::disabledPermissions($actor, array_keys($available)),
+                        'options'  => $available,
                     ],
                 ];
             }
@@ -104,6 +111,7 @@ class PermissionFormFields
 
             foreach ($permissions as $namespace => $group) {
                 foreach (array_get($group, 'permissions', []) as $permission => $permissions) {
+                    $customAvailable = array_get($permissions, 'available', []);
                     $fields[str_replace('.', '_', $namespace . '::' . $permission)] = [
                         'label'        => array_get($permissions, 'label'),
                         'warning'      => array_get($permissions, 'warning'),
@@ -111,7 +119,8 @@ class PermissionFormFields
                         'type'         => 'anomaly.field_type.checkboxes',
                         'value'        => $role->getPermissions(),
                         'config'       => [
-                            'options' => array_get($permissions, 'available', []),
+                            'disabled' => PermissionGuard::disabledPermissions($actor, array_keys($customAvailable)),
+                            'options'  => $customAvailable,
                         ],
                     ];
                 }

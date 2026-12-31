@@ -1,6 +1,9 @@
 <?php namespace Anomaly\UsersModule\User\Permission;
 
+use Anomaly\UsersModule\Support\PermissionGuard;
+use Anomaly\UsersModule\User\Contract\UserInterface;
 use Anomaly\UsersModule\User\Contract\UserRepositoryInterface;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Routing\Redirector;
 
 /**
@@ -19,22 +22,31 @@ class PermissionFormHandler
      * @param PermissionFormBuilder   $builder
      * @param UserRepositoryInterface $users
      * @param Redirector              $redirect
+     * @param Guard                   $auth
      */
     public function handle(
         PermissionFormBuilder $builder,
         UserRepositoryInterface $users,
-        Redirector $redirect
-    )
-    {
-        /* @var UserInterface|EloquentModel $user */
+        Redirector $redirect,
+        Guard $auth
+    ) {
+        /* @var UserInterface $user */
         $user = $builder->getEntry();
+        /* @var UserInterface|null $actor */
+        $actor = $auth->user();
 
-        $users->save(
-            $user->setAttribute(
-                'permissions',
-                array_filter(array_flatten($builder->getFormInput()))
-            )
+        if (!$user || !PermissionGuard::canManageUserPermissions($actor, $user)) {
+            abort(403);
+        }
+
+        $submitted = array_filter(array_flatten($builder->getFormInput()));
+        $filtered  = PermissionGuard::filterPermissions(
+            $actor,
+            (array) $user->getPermissions(),
+            $submitted
         );
+
+        $users->save($user->setAttribute('permissions', $filtered));
 
         $builder->setFormResponse($redirect->refresh());
     }

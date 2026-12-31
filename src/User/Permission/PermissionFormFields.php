@@ -1,7 +1,9 @@
 <?php namespace Anomaly\UsersModule\User\Permission;
 
 use Anomaly\Streams\Platform\Addon\AddonCollection;
+use Anomaly\UsersModule\Support\PermissionGuard;
 use Anomaly\UsersModule\User\Contract\UserInterface;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Translation\Translator;
 
@@ -27,12 +29,15 @@ class PermissionFormFields
         PermissionFormBuilder $builder,
         AddonCollection $addons,
         Translator $translator,
-        Repository $config
+        Repository $config,
+        Guard $auth
     ) {
         /* @var UserInterface $user */
         $user      = $builder->getEntry();
         $roles     = $user->getRoles();
         $inherited = $roles->permissions();
+        /* @var UserInterface|null $actor */
+        $actor     = $auth->user();
 
         $fields = [];
 
@@ -90,9 +95,9 @@ class PermissionFormFields
                     'warning'      => $warning,
                     'instructions' => $instructions,
                     'type'         => 'anomaly.field_type.checkboxes',
-                    'value'        => array_merge($user->getPermissions(), $inherited),
+                    'value'        => array_merge((array) $user->getPermissions(), $inherited),
                     'config'       => [
-                        'disabled' => $inherited,
+                        'disabled' => PermissionGuard::disabledPermissions($actor, array_keys($available), $inherited),
                         'options'  => $available,
                     ],
                 ];
@@ -107,6 +112,7 @@ class PermissionFormFields
 
             foreach ($permissions as $namespace => $group) {
                 foreach (array_get($group, 'permissions', []) as $permission => $permissions) {
+                    $customAvailable = array_get($permissions, 'available', []);
                     $fields[str_replace('.', '_', $namespace . '::' . $permission)] = [
                         'label'        => array_get($permissions, 'label'),
                         'warning'      => array_get($permissions, 'warning'),
@@ -114,7 +120,8 @@ class PermissionFormFields
                         'type'         => 'anomaly.field_type.checkboxes',
                         'value'        => $user->getPermissions(),
                         'config'       => [
-                            'options' => array_get($permissions, 'available', []),
+                            'disabled' => PermissionGuard::disabledPermissions($actor, array_keys($customAvailable), $inherited),
+                            'options'  => $customAvailable,
                         ],
                     ];
                 }

@@ -5,6 +5,9 @@ use Anomaly\Streams\Platform\Message\MessageBag;
 use Anomaly\Streams\Platform\Ui\Breadcrumb\BreadcrumbCollection;
 use Anomaly\Streams\Platform\Ui\Form\FormBuilder;
 use Anomaly\UsersModule\Role\Contract\RoleRepositoryInterface;
+use Anomaly\UsersModule\Support\PermissionGuard;
+use Anomaly\UsersModule\User\Contract\UserInterface;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Routing\Redirector;
 
 /**
@@ -73,9 +76,14 @@ class PermissionFormBuilder extends FormBuilder
         RoleRepositoryInterface $roles,
         BreadcrumbCollection $breadcrumbs,
         MessageBag $messages,
-        Redirector $redirect
+        Redirector $redirect,
+        Guard $auth
     ) {
         $this->setEntry($role = $roles->find($this->getEntry()));
+
+        if (!$role) {
+            abort(404);
+        }
 
         if ($role->getSlug() === 'admin') {
 
@@ -86,6 +94,13 @@ class PermissionFormBuilder extends FormBuilder
             return;
         }
 
+        /* @var UserInterface|null $actor */
+        $actor = $auth->user();
+
+        if (!PermissionGuard::canManageRolePermissions($actor, $role)) {
+            abort(403);
+        }
+
         $breadcrumbs->add($role->getName(), 'admin/users/roles/edit/' . $role->getId());
         $breadcrumbs->add(
             'anomaly.module.users::breadcrumb.permissions',
@@ -94,15 +109,29 @@ class PermissionFormBuilder extends FormBuilder
     }
 
     /**
-     * If nothing is posted then
-     * the role gets no permissions.
+     * If nothing is posted then only permissions the acting user is
+     * allowed to manage are cleared; higher unowned permissions remain.
      *
      * @param RoleRepositoryInterface $roles
+     * @param Guard                   $auth
      */
-    public function onPost(RoleRepositoryInterface $roles)
+    public function onPost(RoleRepositoryInterface $roles, Guard $auth)
     {
         if (!$this->hasPostData() && $entry = $this->getEntry()) {
-            $roles->save($entry->setAttribute('permissions', []));
+            /* @var UserInterface|null $actor */
+            $actor = $auth->user();
+
+            if (!PermissionGuard::canManageRolePermissions($actor, $entry)) {
+                abort(403);
+            }
+
+            $filtered = PermissionGuard::filterPermissions(
+                $actor,
+                (array) $entry->getPermissions(),
+                []
+            );
+
+            $roles->save($entry->setAttribute('permissions', $filtered));
         }
     }
 

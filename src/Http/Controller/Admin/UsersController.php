@@ -2,6 +2,7 @@
 
 use Anomaly\Streams\Platform\Http\Controller\AdminController;
 use Anomaly\Streams\Platform\Support\Authorizer;
+use Anomaly\UsersModule\Support\PermissionGuard;
 use Anomaly\UsersModule\User\Contract\UserInterface;
 use Anomaly\UsersModule\User\Contract\UserRepositoryInterface;
 use Anomaly\UsersModule\User\Form\UserFormBuilder;
@@ -80,13 +81,37 @@ class UsersController extends AdminController
     /**
      * Return the form for editing permissions.
      *
-     * @param  PermissionFormBuilder                      $form
-     * @param                                             $id
+     * @param  Authorizer              $authorizer
+     * @param  UserRepositoryInterface $users
+     * @param  PermissionFormBuilder   $form
+     * @param                          $id
      * @return \Symfony\Component\HttpFoundation\Response
      */
-    public function permissions(Authorizer $authorizer, PermissionFormBuilder $form, $id)
-    {
+    public function permissions(
+        Authorizer $authorizer,
+        UserRepositoryInterface $users,
+        PermissionFormBuilder $form,
+        $id
+    ) {
         if (!$authorizer->authorize('anomaly.module.users::users.manage_permissions')) {
+            abort(403);
+        }
+
+        /* @var UserInterface|null $user */
+        if (!$user = $users->find($id)) {
+            abort(404);
+        }
+
+        if ($user->isAdmin()) {
+            $this->messages->warning('anomaly.module.users::warning.modify_admin_permissions');
+
+            return $this->redirect->to('admin/users');
+        }
+
+        /* @var UserInterface|null $actor */
+        $actor = app('auth')->user();
+
+        if (!PermissionGuard::canManageUserPermissions($actor, $user)) {
             abort(403);
         }
 
